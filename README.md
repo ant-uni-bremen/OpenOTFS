@@ -1,22 +1,27 @@
 # OpenOTFS
 
-**OpenOTFS** is an open-source, TensorFlow-based framework for link-level simulation of **Orthogonal Time Frequency Space (OTFS)** modulation, built on [Sionna](https://nvlabs.github.io/sionna/). It provides OTFS processing blocks, channel and receiver components, and examples for investigating transmission over time-varying wireless channels.
+**OpenOTFS** is an open-source framework for link-level simulation of
+**Orthogonal Time Frequency Space (OTFS)** modulation, built on
+[Sionna](https://nvlabs.github.io/sionna/) and PyTorch.
 
-The framework was developed for research into OTFS performance and receiver processing, with an emphasis on simulations that can be inspected and modified in Python. It also includes OFDM components for comparison.
+It provides reusable physical-layer components and end-to-end simulation
+models for investigating transmission over doubly dispersive wireless
+channels in terrestrial (TN) and non-terrestrial networks (NTN).
+OFDM is included as a reference waveform for performance comparisons.
 
 ## Features
 
-- OTFS modulation and demodulation integrated with a Sionna-based physical-layer simulation chain.
-- OFDM modulation and demodulation components.
-- Synthetic delay–Doppler multipath channels and channel-representation utilities.
-- Pilot-based channel estimation and block LMMSE equalization.
-- Channel-generation components for non-terrestrial-network (NTN) scenarios using [OpenNTN](https://github.com/ant-uni-bremen/OpenNTN).
-- Utilities for simulation configuration, execution, results, and BER/BLER visualization.
-- Jupyter notebooks illustrating key concepts and receiver operations.
+- OTFS and OFDM modulation and demodulation.
+- Delay-Doppler, time-domain and time-frequency channel representations.
+- Synthetic multipath channels and NTN channel models through
+  [OpenNTN](https://github.com/ant-uni-bremen/OpenNTN).
+- Embedded-pilot channel estimation.
+- Block-wise time-domain LMMSE equalization.
+- End-to-end simulations with perfect and estimated channel state information (CSI).
+- BER, BLER and NMSE performance evaluation.
+- Simulation configuration, execution and visualization utilities.
 
-## Installation (Ubuntu)
-
-**Prerequisites:** [Conda](https://docs.conda.io/), Git, and `curl`.
+## Installation
 
 Clone the repository:
 
@@ -25,82 +30,89 @@ git clone https://github.com/ant-uni-bremen/OpenOTFS.git
 cd OpenOTFS
 ```
 
-Create and activate the Conda environment:
+Create a Python environment and install OpenOTFS:
 
 ```bash
-conda env create -f environment.yml
+conda create -n openotfs python=3.11 pip
 conda activate openotfs
+pip install -e ".[notebooks]"
 ```
 
-Install the Sionna 1.x-compatible version of OpenNTN:
+All required Python dependencies are installed automatically.
+
+Alternatively, reproduce the tested development environment using
+the provided `environment.yml`:
 
 ```bash
-bash install_openntn.sh
+conda env create -f environment.yml -n openotfs
+conda activate openotfs
+pip install -e . --no-deps
 ```
 
-> The OpenNTN installer integrates its NTN channel module into the Sionna installation inside the active Conda environment. Run it in the dedicated `openotfs` environment, not a shared environment.
-
-For terminal-based Python sessions, make the repository source directory importable:
-
-```bash
-export PYTHONPATH="$PWD/src:$PYTHONPATH"
-```
-
-Check the installation:
-
-```bash
-python -c 'from otfs_sim.models import OTFSSimulationModel; print("OpenOTFS import OK")'
-python -c 'from sionna.phy.channel.tr38811 import DenseUrban; print("OpenNTN import OK")'
-```
-
-The Python import package is currently named `otfs_sim`. No separate installation of the OpenOTFS source package is required when `src/` is on the Python path. The notebooks also contain local path setup for importing from the repository.
-
-**Tested setup:** Ubuntu, Python 3.11, Sionna 1.2.1, TensorFlow 2.21.0, and OpenNTN 1.0.0. The end-to-end notebook has been run successfully in a newly created Conda environment. Windows installation has not yet been verified.
+**Tested setup:** Ubuntu, Python 3.11, PyTorch 2.15.0,
+Sionna 2.2.1 and OpenNTN 2.2.0.
 
 ## Examples
 
-The [`examples/`](examples/) directory contains four notebooks. They can be read in the following order:
+The [`examples/`](examples/) directory contains Jupyter notebooks
+demonstrating the signal processing and simulation capabilities
+of OpenOTFS.
 
 | Notebook | Description |
-| --- | --- |
-| [Channel representations](examples/channel_representations.ipynb) | Visualize the representations of synthetic doubly dispersive channels in different signal-processing domains. |
-| [OFDM grid, cyclic prefix, and channel diagonalization](examples/ofdm_grid_cp_channel_diagonalization.ipynb) | Explore the effects of the cyclic prefix and time variation on the effective OFDM channel. |
-| [OTFS end-to-end](examples/otfs_end_to_end.ipynb) | Follow an OTFS transmission through modulation, channel application, and receiver processing. **Recommended starting point.** |
-| [OTFS channel estimation and block LMMSE equalization](examples/otfs_channel_estimation_block_lmmse.ipynb) | Examine pilot-based channel estimation and equalization in more detail. |
+|---|---|
+| [Channel representations](examples/channel_representations.ipynb) | Visualization of doubly dispersive channels in different signal-processing domains. |
+| [OFDM channel diagonalization](examples/ofdm_grid_cp_channel_diagonalization.ipynb) | Effects of the cyclic prefix and channel time variation on the effective OFDM channel. |
+| [OTFS end-to-end](examples/otfs_end_to_end.ipynb) | Complete OTFS transmission and reception chain. **Recommended starting point.** |
+| [OTFS channel estimation and equalization](examples/otfs_channel_estimation_block_lmmse.ipynb) | Embedded-pilot channel estimation and block-wise LMMSE equalization. |
 
-To open the notebooks, activate the environment and launch JupyterLab from the repository root:
+Launch the notebooks from the repository root:
 
 ```bash
-conda activate openotfs
 jupyter lab
 ```
 
-Alternatively, open the repository in VS Code and select the `openotfs` Conda environment as the notebook kernel.
+Alternatively, open the notebooks in VS Code and select the
+`openotfs` Python environment as the notebook kernel.
 
-## Repository structure
+## Framework Structure
 
-```text
-OpenOTFS/
-├── src/otfs_sim/
-│   ├── models/          # End-to-end OTFS and OFDM simulation models
-│   ├── phy/             # Modulation, pilots, estimation, equalization, channels
-│   ├── utils/           # Configuration, execution, analysis, and results
-│   └── visualization/   # BER/BLER plotting utilities
-├── examples/            # Jupyter notebooks
-├── environment.yml      # Conda environment
-└── install_openntn.sh   # Compatible OpenNTN integration (Ubuntu)
+The framework is organized into four main modules within
+`src/otfs_sim/`:
+
+| Module | Description |
+|---|---|
+| `phy` | Modulation, channel generation and application, pilot patterns, channel estimation and equalization. |
+| `models` | End-to-end OTFS and OFDM simulation models. |
+| `utils` | Simulation configuration, execution, analysis and results management. |
+| `visualization` | Visualization of simulation results. |
+
+The physical-layer components can be used independently or combined
+within custom simulation chains.
+
+## Compatibility and Scope
+
+OpenOTFS is based on the Sionna 2.x / PyTorch software stack.
+The current implementation focuses on SISO transmission.
+
+## Testing
+
+```bash
+pip install -e ".[dev]"
+python -m pytest
 ```
-
-## Compatibility and scope
-
-OpenOTFS currently targets the **Sionna 1.x / TensorFlow** software stack. In particular, the tested NTN integration uses **OpenNTN 1.0.0**; it is not interchangeable with newer OpenNTN versions built for Sionna 2.x.
-
-The present repository focuses on simulation components and illustrative notebooks. Extensive automated testing, a packaged Python distribution, and Windows installation support are not yet provided.
 
 ## Citation
 
-If you use OpenOTFS in academic work, please cite the relevant publication when available. Citation metadata will be added here.
+If you use OpenOTFS in academic work, please cite the relevant
+publication when available. Citation metadata will be added here.
 
 ## Acknowledgments
 
-OpenOTFS builds on [Sionna](https://nvlabs.github.io/sionna/) for physical-layer simulation and uses [OpenNTN](https://github.com/ant-uni-bremen/OpenNTN) for NTN channel modeling. Please also cite these projects where applicable.
+OpenOTFS builds on [Sionna](https://nvlabs.github.io/sionna/) for
+physical-layer simulation and uses
+[OpenNTN](https://github.com/ant-uni-bremen/OpenNTN) for NTN channel
+modeling. Please also cite these projects where applicable.
+
+## License
+
+See [LICENSE](LICENSE) for licensing information.

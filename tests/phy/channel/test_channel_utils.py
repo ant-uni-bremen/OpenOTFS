@@ -1,11 +1,12 @@
 """
 Unit tests for channel representation conversions.
 
-Validates channel dimensions, delay conversion, Doppler phase
-evolution and consistency between channel representations.
+Validates channel dimensions, delay conversion, Doppler
+phase evolution and consistency between representations.
 """
 
 import numpy as np
+import torch
 import pytest
 
 from otfs_sim.phy.channel.channel_utils import (
@@ -56,7 +57,7 @@ def test_dd_paths_to_gs():
         g_i=GAINS,
         l_i=DELAYS,
         k_i=DOPPLERS,
-    ).numpy()
+    ).detach().cpu().numpy()
 
     q = np.arange(NUM_SAMPLES)
 
@@ -65,19 +66,22 @@ def test_dd_paths_to_gs():
         dtype=np.complex128,
     )
 
-    # Accumulate contributions from paths sharing the same delay.
+    # Accumulate contributions from paths sharing a delay.
     for g, l, k in zip(GAINS, DELAYS, DOPPLERS):
         gs_ref[l, :] += g * np.exp(
             2j * np.pi * k * (q - l) / NUM_SAMPLES
         )
 
     np.testing.assert_allclose(
-        gs, gs_ref, rtol=RTOL, atol=ATOL
+        gs,
+        gs_ref,
+        rtol=RTOL,
+        atol=ATOL,
     )
 
 
 def test_dd_paths_to_cir():
-    """Verify CIR dimensions, physical delays and path coefficients."""
+    """Verify CIR dimensions, delays and complex path coefficients."""
 
     a, tau = dd_paths_to_cir(
         num_time_steps=NUM_SAMPLES,
@@ -100,7 +104,7 @@ def test_dd_paths_to_cir():
     tau_ref = DELAYS / BANDWIDTH
 
     np.testing.assert_allclose(
-        tau.numpy().flatten(),
+        tau.detach().cpu().numpy().flatten(),
         tau_ref,
         rtol=RTOL,
         atol=1e-12,
@@ -108,7 +112,7 @@ def test_dd_paths_to_cir():
 
     q = np.arange(NUM_SAMPLES)
 
-    # Reference time evolution of each individual path.
+    # Independent reference for the time evolution of each path.
     a_ref = GAINS[:, None] * np.exp(
         2j * np.pi
         * DOPPLERS[:, None]
@@ -117,7 +121,7 @@ def test_dd_paths_to_cir():
     )
 
     np.testing.assert_allclose(
-        a.numpy()[0, 0, 0, 0, 0],
+        a.detach().cpu().numpy()[0, 0, 0, 0, 0],
         a_ref,
         rtol=RTOL,
         atol=ATOL,
@@ -153,13 +157,13 @@ def test_dd_paths_to_h_time():
 
     # Integer delays require no fractional-delay interpolation.
     # Paths at the same delay contribute to the same tap.
-    a_paths = a.numpy()[0, 0, 0, 0, 0]
+    a_paths = a.detach().cpu().numpy()[0, 0, 0, 0, 0]
 
     for p, l in enumerate(DELAYS):
         h_ref[:, l] += a_paths[p, :]
 
     np.testing.assert_allclose(
-        h_time.numpy()[0, 0, 0, 0, 0],
+        h_time.detach().cpu().numpy()[0, 0, 0, 0, 0],
         h_ref,
         rtol=RTOL,
         atol=ATOL,
@@ -167,7 +171,7 @@ def test_dd_paths_to_h_time():
 
 
 def test_h_time_to_gs():
-    """Verify extraction and axis ordering of the textbook DT channel."""
+    """Verify extraction and axis ordering of the delay-time channel."""
 
     rng = np.random.default_rng(42)
 
@@ -179,9 +183,9 @@ def test_h_time_to_gs():
     ).astype(np.complex64)
 
     gs = h_time_to_gs(
-        h_time=h_time,
+        h_time=torch.as_tensor(h_time),
         num_time_samples=NUM_SAMPLES,
-    ).numpy()
+    ).detach().cpu().numpy()
 
     # Extract the SISO link, truncate time and transpose
     # from [time, delay] to [delay, time].

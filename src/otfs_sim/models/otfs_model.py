@@ -1,5 +1,5 @@
 import numpy as np
-import tensorflow as tf
+import torch
 
 from sionna.phy import Block
 from sionna.phy.ofdm import ResourceGrid, ResourceGridMapper, ResourceGridDemapper, OFDMModulator, OFDMDemodulator
@@ -437,7 +437,7 @@ class OTFSSimulationModel(Block):
                 gs_for_lmmse = dd_paths_to_gs_via_h_time(
                     g_i=g_hat,
                     l_i=l_hat,
-                    k_i=tf.cast(k_hat, tf.float32),
+                    k_i=k_hat.to(dtype=torch.float32),
                     bandwidth=self.rg.bandwidth,
                     num_time_samples=self.rg.num_time_samples,
                     batch_size=batch_size,
@@ -669,7 +669,7 @@ class OTFSSimulationModel(Block):
             gs_for_lmmse = dd_paths_to_gs_via_h_time(
                     g_i=g_hat,
                     l_i=l_hat,
-                    k_i=tf.cast(k_hat, tf.float32),
+                    k_i=k_hat.to(dtype=torch.float32),
                     bandwidth=self.rg.bandwidth,
                     num_time_samples=self.rg.num_time_samples,
                     batch_size=batch_size,

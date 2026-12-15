@@ -1,12 +1,12 @@
-"""
-End-to-end integration tests for the OTFS simulation model.
+"""End-to-end integration tests for the OTFS simulation model.
 
-Verifies successful coded transmission through deterministic
-SISO channels with perfect and embedded-pilot estimated CSI.
+Verifies coded transmission through deterministic SISO channels
+with perfect and embedded-pilot estimated CSI.
 """
 
 import numpy as np
 import pytest
+import torch
 
 from sionna.phy import config as sionna_config
 
@@ -20,9 +20,11 @@ from otfs_sim.utils.config import SimulationConfig
 @pytest.mark.parametrize(
     "csi_mode", ["perfect", "estimated"]
 )
+@torch.no_grad()
 def test_otfs_end_to_end(channel_case, csi_mode):
     """Verify successful bit recovery at high Eb/N0."""
 
+    # Reset Sionna's random generators for reproducibility.
     sionna_config.seed = 42
 
     config = SimulationConfig(
@@ -42,8 +44,7 @@ def test_otfs_end_to_end(channel_case, csi_mode):
         use_lmmse=True,
         csi_mode=csi_mode,
 
-        # Embedded pilots are required for estimated CSI.
-        # Keep the pilot pattern identical across CSI modes.
+        # Keep identical pilot configurations across CSI modes.
         use_pilots=True,
         lmax=3,
         kmax=0,
@@ -52,15 +53,15 @@ def test_otfs_end_to_end(channel_case, csi_mode):
 
     model = OTFSSimulationModel(config)
 
-    # Batch size 1 avoids the known batching limitations.
+    # Batch size 1 avoids the known channel batching limitations.
     b, b_hat = model(batch_size=1, ebno_db=40.0)
 
     assert b.shape == b_hat.shape
-    assert np.all(np.isfinite(b_hat.numpy()))
+    assert torch.isfinite(b_hat).all().item()
 
     np.testing.assert_array_equal(
-        b_hat.numpy(),
-        b.numpy(),
+        b_hat.detach().cpu().numpy(),
+        b.detach().cpu().numpy(),
         err_msg=(
             f"OTFS bit recovery failed: "
             f"{channel_case}, {csi_mode} CSI"

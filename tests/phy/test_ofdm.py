@@ -14,7 +14,7 @@ Tensor conventions:
 """
 
 import numpy as np
-import tensorflow as tf
+import torch
 import pytest
 
 from otfs_sim.phy.ofdm import (
@@ -58,7 +58,7 @@ def test_ofdm_roundtrip(N, M, cp_length):
         cyclic_prefix_length=cp_length,
     )
 
-    x_time = modulator(tf.constant(x_freq))
+    x_time = modulator(torch.as_tensor(x_freq))
     x_freq_hat = demodulator(x_time)
 
     assert tuple(x_time.shape) == (1, N * (M + cp_length))
@@ -101,7 +101,7 @@ def test_ofdm_modulator_numpy_reference(N, M, cp_length):
         cyclic_prefix_length=cp_length
     )
 
-    x_time = modulator(tf.constant(x_freq)).numpy()
+    x_time = modulator(torch.as_tensor(x_freq)).numpy()
 
     np.testing.assert_allclose(
         x_time,
@@ -135,7 +135,7 @@ def test_ofdm_demodulator_numpy_reference(N, M, cp_length):
         cyclic_prefix_length=cp_length,
     )
 
-    y_freq = demodulator(tf.constant(y_time)).numpy()
+    y_freq = demodulator(torch.as_tensor(y_time)).numpy()
 
     np.testing.assert_allclose(
         y_freq,
@@ -156,7 +156,7 @@ def test_ofdm_cp_insertion(N, M, cp_length):
         cyclic_prefix_length=cp_length
     )
 
-    x_time = modulator(tf.constant(x_freq)).numpy()
+    x_time = modulator(torch.as_tensor(x_freq)).numpy()
     x_time = x_time.reshape(1, N, M + cp_length)
 
     cp = x_time[..., :cp_length]
@@ -185,11 +185,11 @@ def test_ofdm_cp_removal(N, M, cp_length):
     )
 
     y_freq = demodulator(
-        tf.constant(y_time.reshape(1, -1))
+        torch.as_tensor(y_time.reshape(1, -1))
     )
 
     y_freq_modified = demodulator(
-        tf.constant(y_modified.reshape(1, -1))
+        torch.as_tensor(y_modified.reshape(1, -1))
     )
 
     np.testing.assert_allclose(
@@ -211,7 +211,7 @@ def test_ofdm_energy_conservation(N, M):
         cyclic_prefix_length=0
     )
 
-    x_time = modulator(tf.constant(x_freq)).numpy()
+    x_time = modulator(torch.as_tensor(x_freq)).numpy()
 
     energy_in = np.sum(np.abs(x_freq)**2)
     energy_out = np.sum(np.abs(x_time)**2)

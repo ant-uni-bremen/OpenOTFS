@@ -1,16 +1,14 @@
-"""
-Unit tests for embedded-pilot OTFS channel estimation.
+"""Unit tests for embedded-pilot OTFS channel estimation.
 
 Validates path detection, delay and Doppler estimation,
 complex gain reconstruction and fallback behavior.
 
-Uses deterministic DD observations with integer delay
-and Doppler indices to isolate the estimator from the
-transmitter and physical channel.
+Uses deterministic DD observations to isolate the estimator
+from the transmitter and physical channel.
 """
 
 import numpy as np
-import tensorflow as tf
+import torch
 import pytest
 
 from otfs_sim.phy.estimators import (
@@ -41,7 +39,7 @@ def generate_pilot_observation(paths):
     Each path is represented by (gain, delay, Doppler).
 
     Returns:
-        y_dd: Received grid with shape [1, 1, 1, N, M].
+        y_dd: [1, 1, 1, N, M].
         h_ref: Expected reconstructed channel grid.
     """
 
@@ -58,7 +56,7 @@ def generate_pilot_observation(paths):
         row = np_ + doppler
         col = mp + delay
 
-        # Phase correction according to the current estimator model.
+        # Phase correction according to the current estimator.
         phase = np.exp(
             2j * np.pi * (
                 doppler * mp / (N * M)
@@ -104,8 +102,11 @@ def test_embedded_pilot_channel_estimation(paths):
     )
 
     g_hat, l_hat, k_hat, h_dd_hat = estimator(
-        tf.constant(y_dd),
-        tf.constant(NOISE_VARIANCE, dtype=tf.float32),
+        torch.as_tensor(y_dd),
+        torch.tensor(
+            NOISE_VARIANCE,
+            dtype=torch.float32,
+        ),
     )
 
     assert len(g_hat) == len(paths)
@@ -113,7 +114,11 @@ def test_embedded_pilot_channel_estimation(paths):
     # Sort paths by delay and Doppler so that detection
     # order does not affect the comparison.
     estimated = sorted(
-        zip(g_hat.numpy(), l_hat.numpy(), k_hat.numpy()),
+        zip(
+            g_hat.detach().cpu().numpy(),
+            l_hat.detach().cpu().numpy(),
+            k_hat.detach().cpu().numpy(),
+        ),
         key=lambda p: (p[1], p[2]),
     )
 
@@ -131,11 +136,14 @@ def test_embedded_pilot_channel_estimation(paths):
         assert k_est == k_ref
 
         np.testing.assert_allclose(
-            g_est, g_ref, rtol=RTOL, atol=ATOL
+            g_est,
+            g_ref,
+            rtol=RTOL,
+            atol=ATOL,
         )
 
     np.testing.assert_allclose(
-        h_dd_hat.numpy(),
+        h_dd_hat.detach().cpu().numpy(),
         h_ref,
         rtol=RTOL,
         atol=ATOL,
@@ -155,15 +163,25 @@ def test_embedded_pilot_no_detection_fallback():
     )
 
     g_hat, l_hat, k_hat, h_dd_hat = estimator(
-        tf.constant(y_dd),
-        tf.constant(NOISE_VARIANCE, dtype=tf.float32),
+        torch.as_tensor(y_dd),
+        torch.tensor(
+            NOISE_VARIANCE,
+            dtype=torch.float32,
+        ),
     )
 
-    # Current implementation assumes a unit-gain LOS path
-    # when the detector finds no valid peaks.
-    np.testing.assert_array_equal(g_hat.numpy(), [1 + 0j])
-    np.testing.assert_array_equal(l_hat.numpy(), [0])
-    np.testing.assert_array_equal(k_hat.numpy(), [0])
+    # Preserve the existing unit-gain LOS fallback.
+    np.testing.assert_array_equal(
+        g_hat.detach().cpu().numpy(), [1 + 0j]
+    )
+
+    np.testing.assert_array_equal(
+        l_hat.detach().cpu().numpy(), [0]
+    )
+
+    np.testing.assert_array_equal(
+        k_hat.detach().cpu().numpy(), [0]
+    )
 
     h_ref = np.zeros((N, M), dtype=np.complex64)
 
@@ -172,4 +190,7 @@ def test_embedded_pilot_no_detection_fallback():
         PILOT_INFO["pilot_delay_idx"],
     ] = 1
 
-    np.testing.assert_array_equal(h_dd_hat.numpy(), h_ref)
+    np.testing.assert_array_equal(
+        h_dd_hat.detach().cpu().numpy(),
+        h_ref,
+    )

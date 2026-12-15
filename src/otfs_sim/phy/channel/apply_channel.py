@@ -1,4 +1,4 @@
-# otfs_sim/phy/channel/apply_channel.py
+"""CIR-based time-domain channel application."""
 
 from __future__ import annotations
 
@@ -12,28 +12,16 @@ from otfs_sim.phy.channel.channel_utils import (
 
 
 class ApplyCIRTimeChannel(Block):
-    """
-    Apply a time-domain channel from Sionna CIR tensors a,tau.
+    """Apply a time-domain channel from CIR parameters.
 
     Input:
-        x_time:
-            [batch, num_tx, num_tx_ant, num_time_samples]
-
-        a:
-            [batch, num_rx, num_rx_ant, num_tx, num_tx_ant,
-             num_paths, num_time_steps]
-
-        tau:
-            [batch, num_rx, num_tx, num_paths]
+        x_time: [batch, tx, tx_ant, samples]
+        a:      [batch, rx, rx_ant, tx, tx_ant, paths, time]
+        tau:    [batch, rx, tx, paths]
 
     Returns:
-        y_time:
-            [batch, num_rx, num_rx_ant,
-             num_time_samples + l_tot - 1]
-
-        h_time:
-            [batch, num_rx, num_rx_ant, num_tx, num_tx_ant,
-             num_time_steps, l_tot]
+        y_time: [batch, rx, rx_ant, samples + l_tot - 1]
+        h_time: [batch, rx, rx_ant, tx, tx_ant, time, l_tot]
     """
 
     def __init__(
@@ -51,38 +39,18 @@ class ApplyCIRTimeChannel(Block):
         self.l_min = l_min
         self.l_max = l_max
         self.l_margin = l_margin
-
         self.normalize = normalize
 
         self.apply_time_channel = None
 
+        # Retain channel information for debugging and analysis.
         self.last_h_time = None
         self.last_y_time = None
-
         self.last_l_min = None
         self.last_l_max = None
 
     def call(self, x_time, a, tau):
-        """
-        Apply the channel.
-
-        Args:
-            x_time:
-                [batch, num_tx, num_tx_ant, num_time_samples]
-
-            a:
-                CIR coefficients.
-
-            tau:
-                CIR delays.
-
-        Returns:
-            y_time:
-                Channel output.
-
-            h_time:
-                Sionna discrete-time channel taps.
-        """
+        """Discretize the CIR and apply it to the transmit signal."""
 
         num_time_samples = int(x_time.shape[-1])
 
@@ -101,12 +69,14 @@ class ApplyCIRTimeChannel(Block):
             l_max=l_max,
         )
 
+        # Preserve the existing lazy initialization behavior.
         if self.apply_time_channel is None:
             self.apply_time_channel = ApplyTimeChannel(
                 num_time_samples=num_time_samples,
                 l_tot=l_tot,
             )
 
+        # No AWGN is added here. Noise is handled by the model.
         y_time = self.apply_time_channel(
             x_time,
             h_time,

@@ -1,14 +1,11 @@
-"""
-Unit tests for embedded OTFS pilot patterns.
+"""Unit tests for embedded OTFS pilot patterns.
 
-Validates pilot positioning, guard region construction,
-pilot values and compatibility with Sionna's ResourceGrid.
-
-The current implementation reserves the full Doppler axis.
+Validates pilot positioning, guard regions, pilot values
+and compatibility with Sionna's ResourceGrid.
 """
 
 import numpy as np
-import tensorflow as tf
+import torch
 import pytest
 
 from sionna.phy.ofdm import ResourceGrid, ResourceGridMapper
@@ -56,7 +53,7 @@ def test_pilot_guard_mask(lmax, kmax):
 
     pattern = create_pilot_pattern(lmax, kmax)
 
-    # Current implementation reserves every Doppler bin
+    # The current implementation reserves every Doppler bin
     # within the selected delay interval.
     mask_ref = np.zeros((1, 1, N, M), dtype=bool)
 
@@ -66,7 +63,7 @@ def test_pilot_guard_mask(lmax, kmax):
     mask_ref[..., delay_start:delay_end] = True
 
     np.testing.assert_array_equal(
-        pattern.mask.numpy(),
+        pattern.mask.detach().cpu().numpy(),
         mask_ref,
     )
 
@@ -77,8 +74,12 @@ def test_pilot_values(lmax, kmax):
 
     pattern = create_pilot_pattern(lmax, kmax)
 
-    mask = pattern.mask.numpy()[0, 0].astype(bool)
-    pilots = pattern.pilots.numpy()[0, 0]
+    mask = (
+        pattern.mask.detach().cpu().numpy()[0, 0]
+        .astype(bool)
+    )
+
+    pilots = pattern.pilots.detach().cpu().numpy()[0, 0]
 
     num_reserved = N * (2 * lmax + 1)
 
@@ -98,6 +99,7 @@ def test_pilot_resource_grid_mapping():
     """Verify pilot and data placement through Sionna's grid mapper."""
 
     lmax, kmax = 2, 1
+
     pattern = create_pilot_pattern(lmax, kmax)
 
     resource_grid = ResourceGrid(
@@ -114,12 +116,20 @@ def test_pilot_resource_grid_mapping():
     num_data = N * M - N * (2 * lmax + 1)
 
     # Distinct data symbols expose incorrect mapping order.
-    data = np.arange(1, num_data + 1).astype(np.complex64)
+    data = np.arange(
+        1, num_data + 1
+    ).astype(np.complex64)
+
     data = data.reshape(1, 1, 1, -1)
 
-    grid = mapper(tf.constant(data)).numpy()
+    grid = mapper(
+        torch.as_tensor(data)
+    ).detach().cpu().numpy()
 
-    mask = pattern.mask.numpy()[0, 0].astype(bool)
+    mask = (
+        pattern.mask.detach().cpu().numpy()[0, 0]
+        .astype(bool)
+    )
 
     # Independently construct the expected DD resource grid.
     grid_ref = np.zeros((N, M), dtype=np.complex64)

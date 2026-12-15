@@ -39,3 +39,19 @@ outputs/
 # Operating system files
 # ============================================================
 .DS_Store
+
+
+# Python packaging
+*.egg-info/
+build/
+dist/
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Linting
+.ruff_cache/
+.mypy_cache/

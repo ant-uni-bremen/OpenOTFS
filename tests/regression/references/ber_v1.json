@@ -1,0 +1,295 @@
+{
+    "seed": 42,
+    "num_frames": 100,
+    "batch_size": 1,
+    "results": [
+        {
+            "waveform": "ofdm",
+            "channel": "static_multipath",
+            "csi": "perfect",
+            "ebno_db": 0,
+            "bit_errors": 2362,
+            "total_bits": 9600,
+            "ber": 0.24604166666666666
+        },
+        {
+            "waveform": "ofdm",
+            "channel": "static_multipath",
+            "csi": "perfect",
+            "ebno_db": 5,
+            "bit_errors": 0,
+            "total_bits": 9600,
+            "ber": 0.0
+        },
+        {
+            "waveform": "ofdm",
+            "channel": "static_multipath",
+            "csi": "perfect",
+            "ebno_db": 10,
+            "bit_errors": 0,
+            "total_bits": 9600,
+            "ber": 0.0
+        },
+        {
+            "waveform": "ofdm",
+            "channel": "static_multipath",
+            "csi": "perfect",
+            "ebno_db": 15,
+            "bit_errors": 0,
+            "total_bits": 9600,
+            "ber": 0.0
+        },
+        {
+            "waveform": "ofdm",
+            "channel": "static_multipath",
+            "csi": "estimated",
+            "ebno_db": 0,
+            "bit_errors": 3929,
+            "total_bits": 9600,
+            "ber": 0.4092708333333333
+        },
+        {
+            "waveform": "ofdm",
+            "channel": "static_multipath",
+            "csi": "estimated",
+            "ebno_db": 5,
+            "bit_errors": 2516,
+            "total_bits": 9600,
+            "ber": 0.26208333333333333
+        },
+        {
+            "waveform": "ofdm",
+            "channel": "static_multipath",
+            "csi": "estimated",
+            "ebno_db": 10,
+            "bit_errors": 66,
+            "total_bits": 9600,
+            "ber": 0.006875
+        },
+        {
+            "waveform": "ofdm",
+            "channel": "static_multipath",
+            "csi": "estimated",
+            "ebno_db": 15,
+            "bit_errors": 0,
+            "total_bits": 9600,
+            "ber": 0.0
+        },
+        {
+            "waveform": "ofdm",
+            "channel": "high_doppler",
+            "csi": "perfect",
+            "ebno_db": 0,
+            "bit_errors": 3289,
+            "total_bits": 9600,
+            "ber": 0.34260416666666665
+        },
+        {
+            "waveform": "ofdm",
+            "channel": "high_doppler",
+            "csi": "perfect",
+            "ebno_db": 5,
+            "bit_errors": 2779,
+            "total_bits": 9600,
+            "ber": 0.2894791666666667
+        },
+        {
+            "waveform": "ofdm",
+            "channel": "high_doppler",
+            "csi": "perfect",
+            "ebno_db": 10,
+            "bit_errors": 2407,
+            "total_bits": 9600,
+            "ber": 0.25072916666666667
+        },
+        {
+            "waveform": "ofdm",
+            "channel": "high_doppler",
+            "csi": "perfect",
+            "ebno_db": 15,
+            "bit_errors": 2049,
+            "total_bits": 9600,
+            "ber": 0.2134375
+        },
+        {
+            "waveform": "ofdm",
+            "channel": "high_doppler",
+            "csi": "estimated",
+            "ebno_db": 0,
+            "bit_errors": 4457,
+            "total_bits": 9600,
+            "ber": 0.46427083333333335
+        },
+        {
+            "waveform": "ofdm",
+            "channel": "high_doppler",
+            "csi": "estimated",
+            "ebno_db": 5,
+            "bit_errors": 3979,
+            "total_bits": 9600,
+            "ber": 0.4144791666666667
+        },
+        {
+            "waveform": "ofdm",
+            "channel": "high_doppler",
+            "csi": "estimated",
+            "ebno_db": 10,
+            "bit_errors": 3685,
+            "total_bits": 9600,
+            "ber": 0.38385416666666666
+        },
+        {
+            "waveform": "ofdm",
+            "channel": "high_doppler",
+            "csi": "estimated",
+            "ebno_db": 15,
+            "bit_errors": 3573,
+            "total_bits": 9600,
+            "ber": 0.3721875
+        },
+        {
+            "waveform": "otfs",
+            "channel": "static_multipath",
+            "csi": "perfect",
+            "ebno_db": 0,
+            "bit_errors": 2069,
+            "total_bits": 7200,
+            "ber": 0.2873611111111111
+        },
+        {
+            "waveform": "otfs",
+            "channel": "static_multipath",
+            "csi": "perfect",
+            "ebno_db": 5,
+            "bit_errors": 427,
+            "total_bits": 7200,
+            "ber": 0.059305555555555556
+        },
+        {
+            "waveform": "otfs",
+            "channel": "static_multipath",
+            "csi": "perfect",
+            "ebno_db": 10,
+            "bit_errors": 0,
+            "total_bits": 7200,
+            "ber": 0.0
+        },
+        {
+            "waveform": "otfs",
+            "channel": "static_multipath",
+            "csi": "perfect",
+            "ebno_db": 15,
+            "bit_errors": 0,
+            "total_bits": 7200,
+            "ber": 0.0
+        },
+        {
+            "waveform": "otfs",
+            "channel": "static_multipath",
+            "csi": "estimated",
+            "ebno_db": 0,
+            "bit_errors": 3324,
+            "total_bits": 7200,
+            "ber": 0.46166666666666667
+        },
+        {
+            "waveform": "otfs",
+            "channel": "static_multipath",
+            "csi": "estimated",
+            "ebno_db": 5,
+            "bit_errors": 2939,
+            "total_bits": 7200,
+            "ber": 0.40819444444444447
+        },
+        {
+            "waveform": "otfs",
+            "channel": "static_multipath",
+            "csi": "estimated",
+            "ebno_db": 10,
+            "bit_errors": 2365,
+            "total_bits": 7200,
+            "ber": 0.3284722222222222
+        },
+        {
+            "waveform": "otfs",
+            "channel": "static_multipath",
+            "csi": "estimated",
+            "ebno_db": 15,
+            "bit_errors": 1046,
+            "total_bits": 7200,
+            "ber": 0.14527777777777778
+        },
+        {
+            "waveform": "otfs",
+            "channel": "high_doppler",
+            "csi": "perfect",
+            "ebno_db": 0,
+            "bit_errors": 2086,
+            "total_bits": 7200,
+            "ber": 0.2897222222222222
+        },
+        {
+            "waveform": "otfs",
+            "channel": "high_doppler",
+            "csi": "perfect",
+            "ebno_db": 5,
+            "bit_errors": 471,
+            "total_bits": 7200,
+            "ber": 0.06541666666666666
+        },
+        {
+            "waveform": "otfs",
+            "channel": "high_doppler",
+            "csi": "perfect",
+            "ebno_db": 10,
+            "bit_errors": 0,
+            "total_bits": 7200,
+            "ber": 0.0
+        },
+        {
+            "waveform": "otfs",
+            "channel": "high_doppler",
+            "csi": "perfect",
+            "ebno_db": 15,
+            "bit_errors": 0,
+            "total_bits": 7200,
+            "ber": 0.0
+        },
+        {
+            "waveform": "otfs",
+            "channel": "high_doppler",
+            "csi": "estimated",
+            "ebno_db": 0,
+            "bit_errors": 3322,
+            "total_bits": 7200,
+            "ber": 0.4613888888888889
+        },
+        {
+            "waveform": "otfs",
+            "channel": "high_doppler",
+            "csi": "estimated",
+            "ebno_db": 5,
+            "bit_errors": 3102,
+            "total_bits": 7200,
+            "ber": 0.43083333333333335
+        },
+        {
+            "waveform": "otfs",
+            "channel": "high_doppler",
+            "csi": "estimated",
+            "ebno_db": 10,
+            "bit_errors": 2801,
+            "total_bits": 7200,
+            "ber": 0.38902777777777775
+        },
+        {
+            "waveform": "otfs",
+            "channel": "high_doppler",
+            "csi": "estimated",
+            "ebno_db": 15,
+            "bit_errors": 2467,
+            "total_bits": 7200,
+            "ber": 0.3426388888888889
+        }
+    ]
+}

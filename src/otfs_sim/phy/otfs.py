@@ -1,56 +1,42 @@
+"""
+OTFS delay-Doppler and time-frequency transformations.
+
+Tensor convention:
+    [..., N, M]
+
+    N: Doppler bins / OFDM symbols
+    M: Delay bins / subcarriers
+
+All transformations use unitary FFT normalization.
+"""
+
 from sionna.phy import Block
 from sionna.phy.signal import fft, ifft
 
-"""
-OTFS delay-Doppler <-> time-frequency transforms.
-
-Conventions:
-    - Shape: [..., num_ofdm_symbols, fft_size]
-    - Last axis: delay/subcarriers
-    - Second-to-last axis: Doppler/OFDM symbols
-
-Notes:
-    - OTFS modulation:
-          FFT(delay) + IFFT(Doppler)
-    - OTFS demodulation:
-          FFT(Doppler) + IFFT(delay)
-"""
 
 class OTFSModulator(Block):
-    """
-    OTFS modulator.
-
-    Converts delay-Doppler symbols to the time-frequency domain
-    using the ISFFT.
-
-    Input/Output:
-        [..., num_ofdm_symbols, fft_size]
-    """
+    """Convert delay-Doppler symbols to time-frequency symbols."""
 
     def __init__(self):
         super().__init__()
 
     def call(self, x_dd):
+        # ISFFT: FFT along delay, IFFT along Doppler.
         x_tf = fft(x_dd, axis=-1)
         x_tf = ifft(x_tf, axis=-2)
+
         return x_tf
 
 
 class OTFSDemodulator(Block):
-    """
-    OTFS demodulator.
-
-    Converts time-frequency symbols to the delay-Doppler domain
-    using the SFFT.
-
-    Input/Output:
-        [..., num_ofdm_symbols, fft_size]
-    """
+    """Convert time-frequency symbols to delay-Doppler symbols."""
 
     def __init__(self):
         super().__init__()
 
     def call(self, x_tf):
+        # SFFT: FFT along Doppler, IFFT along delay.
         x_dd = fft(x_tf, axis=-2)
         x_dd = ifft(x_dd, axis=-1)
+
         return x_dd

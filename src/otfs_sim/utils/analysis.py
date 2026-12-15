@@ -1,52 +1,60 @@
+"""Channel estimation analysis utilities.
+
+Evaluates NMSE and detected path counts using repeated
+debug frames from the OTFS simulation model.
+"""
+
 import numpy as np
-import tensorflow as tf
+import torch
+import torch.nn.functional as F
 
 from otfs_sim.utils.results import Timer, create_result_row
 from otfs_sim.utils.run import make_model
 
-def _pad_delay_dim(gs_a, gs_b):
-    """
-    Pad two [delay, time] tensors to the same delay dimension.
-    """
-    delay_a = tf.shape(gs_a)[0]
-    delay_b = tf.shape(gs_b)[0]
-    max_delay = tf.maximum(delay_a, delay_b)
 
-    gs_a = tf.pad(gs_a, [[0, max_delay - delay_a], [0, 0]])
-    gs_b = tf.pad(gs_b, [[0, max_delay - delay_b], [0, 0]])
+def _pad_delay_dim(gs_a, gs_b):
+    """Zero-pad two [delay, time] tensors to equal delay support."""
+
+    delay_a = gs_a.shape[0]
+    delay_b = gs_b.shape[0]
+    max_delay = max(delay_a, delay_b)
+
+    # PyTorch padding specifies the last dimension first:
+    # (time_left, time_right, delay_left, delay_right).
+    gs_a = F.pad(gs_a, (0, 0, 0, max_delay - delay_a))
+    gs_b = F.pad(gs_b, (0, 0, 0, max_delay - delay_b))
 
     return gs_a, gs_b
 
 
 def _compute_gs_nmse(gs_true, gs_est):
-    """
-    Compute normalized MSE between two delay-time channel responses.
-    """
+    """Compute NMSE between two delay-time channel responses."""
+
     gs_true, gs_est = _pad_delay_dim(gs_true, gs_est)
 
-    error_power = tf.reduce_sum(tf.abs(gs_true - gs_est) ** 2)
-    true_power = tf.reduce_sum(tf.abs(gs_true) ** 2)
+    error_power = torch.sum(torch.abs(gs_true - gs_est)**2)
+    true_power = torch.sum(torch.abs(gs_true)**2)
 
     return error_power / (true_power + 1e-12)
 
 
+@torch.no_grad()
 def run_single_analysis_simulation(config):
-    """
-    Run repeated debug frames and collect estimator-quality metrics.
+    """Run repeated debug frames and collect estimator-quality metrics.
 
-    This is intended for embedded-pilot threshold tuning. It assumes
-    batch_size = 1 and uses model.run_frame_debug() instead of sim_ber().
+    Intended for embedded-pilot threshold tuning.
+    Currently supports batch size 1.
     """
 
     NUM_ANALYSIS_FRAMES = 50
 
     if config.batch_size != 1:
         raise ValueError(
-            "run_single_analysis_simulation assumes config.batch_size == 1."
+            "run_single_analysis_simulation assumes "
+            "config.batch_size == 1."
         )
 
     model = make_model(config)
-
     analysis_results = []
 
     with Timer() as timer:
@@ -66,38 +74,36 @@ def run_single_analysis_simulation(config):
                 gs_est = analysis["gs_for_lmmse"]
 
                 nmse = _compute_gs_nmse(gs_true, gs_est)
-                nmse_values.append(float(nmse.numpy()))
+                nmse_values.append(nmse.item())
 
                 g_hat = analysis["g_hat"]
 
-                if g_hat is None:
-                    num_paths = 0
-                else:
-                    num_paths = int(tf.shape(g_hat)[0].numpy())
+                # A missing estimate indicates no reconstructed paths.
+                num_paths = 0 if g_hat is None else g_hat.shape[0]
 
                 detected_path_counts.append(num_paths)
 
-            analysis_results.append(
-                {
-                    "ebno_db": float(ebno_db),
-                    "nmse_mean": float(np.mean(nmse_values)),
-                    "nmse_std": float(np.std(nmse_values)),
-                    "nmse_values": nmse_values,
-                    "num_detected_paths_mean": float(
-                        np.mean(detected_path_counts)
-                    ),
-                    "num_detected_paths_std": float(
-                        np.std(detected_path_counts)
-                    ),
-                    "num_detected_paths_values": detected_path_counts,
-                    "num_analysis_frames": NUM_ANALYSIS_FRAMES,
-                }
-            )
+            analysis_results.append({
+                "ebno_db": float(ebno_db),
+                "nmse_mean": float(np.mean(nmse_values)),
+                "nmse_std": float(np.std(nmse_values)),
+                "nmse_values": nmse_values,
+                "num_detected_paths_mean": float(
+                    np.mean(detected_path_counts)
+                ),
+                "num_detected_paths_std": float(
+                    np.std(detected_path_counts)
+                ),
+                "num_detected_paths_values": detected_path_counts,
+                "num_analysis_frames": NUM_ANALYSIS_FRAMES,
+            })
 
+    # Preserve the existing result structure.
+    # Analysis runs do not calculate BER or BLER.
     dummy_ber = np.zeros(len(config.ebno_db), dtype=np.float32)
     dummy_bler = np.zeros(len(config.ebno_db), dtype=np.float32)
 
-    row = create_result_row(
+    return create_result_row(
         config=config,
         ber=dummy_ber,
         bler=dummy_bler,
@@ -114,5 +120,3 @@ def run_single_analysis_simulation(config):
             "analysis_results": analysis_results,
         },
     )
-
-    return row

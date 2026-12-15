@@ -1,5 +1,4 @@
 import numpy as np
-import tensorflow as tf
 
 from sionna.phy import Block
 from sionna.phy.mimo import StreamManagement

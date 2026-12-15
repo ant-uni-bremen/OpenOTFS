@@ -6,7 +6,7 @@ superposition using deterministic SISO channels.
 """
 
 import numpy as np
-import tensorflow as tf
+import torch
 import pytest
 
 from otfs_sim.phy.channel.apply_channel import (
@@ -23,6 +23,7 @@ ATOL = 1e-6
 
 def generate_test_signal():
     """Generate a reproducible complex-valued transmit signal."""
+
     rng = np.random.default_rng(42)
 
     return (
@@ -54,7 +55,7 @@ def test_apply_cir_time_channel(gains, delays, dopplers):
     num_paths = len(gains)
     l_max = max(delays)
 
-    # Linear convolution includes the additional delayed samples.
+    # Linear convolution includes additional delayed samples.
     num_output_samples = NUM_SAMPLES + l_max
 
     # Physical time at each receiver sample.
@@ -68,14 +69,13 @@ def test_apply_cir_time_channel(gains, delays, dopplers):
         )
     )
 
-    # Sionna CIR shape:
     # [batch, rx, rx_ant, tx, tx_ant, paths, time]
     a = a.reshape(
         1, 1, 1, 1, 1, num_paths, num_output_samples
     ).astype(np.complex64)
 
-    # Convert integer sample delays to physical delays in seconds.
-    # Shape: [batch, rx, tx, paths]
+    # Convert integer sample delays to seconds.
+    # Shape: [batch, rx, tx, paths].
     tau = (
         np.asarray(delays, dtype=np.float32) / BANDWIDTH
     ).reshape(1, 1, 1, num_paths)
@@ -87,11 +87,11 @@ def test_apply_cir_time_channel(gains, delays, dopplers):
         normalize=False,
     )
 
-    # Transmit shape: [batch, tx, tx_ant, time]
+    # Transmit shape: [batch, tx, tx_ant, time].
     y, h_time = channel(
-        tf.constant(x.reshape(1, 1, 1, -1)),
-        tf.constant(a),
-        tf.constant(tau),
+        torch.as_tensor(x.reshape(1, 1, 1, -1)),
+        torch.as_tensor(a),
+        torch.as_tensor(tau),
     )
 
     # Independent reference: sum delayed, Doppler-shifted paths.
@@ -112,10 +112,12 @@ def test_apply_cir_time_channel(gains, delays, dopplers):
 
         y_ref[indices] += gain * phase * x
 
-    assert tuple(y.shape) == (1, 1, 1, num_output_samples)
+    assert tuple(y.shape) == (
+        1, 1, 1, num_output_samples
+    )
 
     np.testing.assert_allclose(
-        y.numpy()[0, 0, 0],
+        y.detach().cpu().numpy()[0, 0, 0],
         y_ref,
         rtol=RTOL,
         atol=ATOL,

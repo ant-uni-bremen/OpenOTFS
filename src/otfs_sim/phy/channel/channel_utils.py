@@ -1,21 +1,20 @@
 """Utilities for channel representation conversions.
 
-This module contains stateless helpers for moving between the channel
-representations used in the simulator:
+Supported representations:
+    DD paths:    g_i, l_i, k_i
+    Sionna CIR:  a, tau
+    Sionna taps: h_time
+    Delay-time:  gs[delay, time]
 
-- DD paths:     g_i, l_i, k_i
-- Sionna CIR:   a, tau
-- Sionna taps:  h_time
-- textbook DT:  gs[delay, time]
-
-No channel application block should live here. Stateful blocks such as
-ManualDelayTimeChannel or SionnaCIRDelayTimeChannel should import these
-helpers.
+These functions are stateless and do not apply the channel
+to transmitted signals.
 """
 
 from __future__ import annotations
 
-import tensorflow as tf
+import math
+import torch
+
 from sionna.phy.channel import cir_to_time_channel
 
 
@@ -24,16 +23,7 @@ from sionna.phy.channel import cir_to_time_channel
 # ============================================================
 
 def get_l_tot(l_min: int, l_max: int) -> int:
-    """
-    Return the number of discrete delay taps.
-
-    Input:
-        l_min : smallest delay tap
-        l_max : largest delay tap
-
-    Output:
-        l_tot = l_max - l_min + 1
-    """
+    """Return the number of discrete delay taps."""
 
     l_tot = int(l_max) - int(l_min) + 1
 
@@ -50,15 +40,14 @@ def get_required_num_cir_time_steps(
     l_min: int,
     l_max: int,
 ) -> int:
-    """Return the number of CIR snapshots required by ApplyTimeChannel.
+    """Return the CIR duration required by ApplyTimeChannel.
 
-    ApplyTimeChannel expects h_time with time dimension
-    num_time_samples + l_tot - 1, where l_tot = l_max - l_min + 1.
-    Since cir_to_time_channel preserves the CIR time dimension, this is also
-    the required last dimension of the Sionna CIR coefficient tensor a.
+    Linear convolution requires num_time_samples + l_tot - 1
+    channel snapshots.
     """
 
-    l_tot = get_l_tot(l_min=l_min, l_max=l_max)
+    l_tot = get_l_tot(l_min, l_max)
+
     return int(num_time_samples) + l_tot - 1
 
 
@@ -72,61 +61,53 @@ def dd_paths_to_gs(
     l_i,
     k_i,
 ):
-    """Build the textbook discrete delay-time channel gs.
+    """Construct the textbook discrete delay-time channel.
 
-    The convention is
+    Uses the convention:
+        gs[l, q] = sum_i g_i * exp(j*2*pi*k_i*(q-l)/Q)
 
-        gs[ell, q] = sum_i g_i z**(k_i * (q - l_i))
-
-    for all paths with delay ell, where
-
-        z = exp(j 2 pi / num_time_samples).
-
-    Args:
-        num_time_samples: Number of time samples in the frame.
-        g_i: Complex path gains, shape [num_paths].
-        l_i: Integer delay taps, shape [num_paths].
-        k_i: Normalized Doppler taps, shape [num_paths].
+    where Q is num_time_samples.
 
     Returns:
-        gs: Tensor with shape [max(l_i)+1, num_time_samples].
+        gs: [max(l_i)+1, num_time_samples]
     """
 
-    g_i = tf.cast(g_i, tf.complex64)
-    l_i = tf.cast(l_i, tf.int32)
-    k_i = tf.cast(k_i, tf.float32)
+    g_i = torch.as_tensor(g_i, dtype=torch.complex64)
+    device = g_i.device
 
-    delay_spread = int(tf.reduce_max(l_i).numpy())
-    gs = tf.zeros([delay_spread + 1, num_time_samples], dtype=tf.complex64)
-
-    q = tf.cast(tf.range(num_time_samples), tf.float32)
-
-    z = tf.exp(
-        tf.complex(
-            tf.constant(0.0, dtype=tf.float32),
-            2.0
-            * tf.constant(3.141592653589793, dtype=tf.float32)
-            / tf.cast(num_time_samples, tf.float32),
-        )
+    l_i = torch.as_tensor(
+        l_i, dtype=torch.int32, device=device
+    )
+    k_i = torch.as_tensor(
+        k_i, dtype=torch.float32, device=device
     )
 
+    delay_spread = int(l_i.max().item())
+
+    gs = torch.zeros(
+        (delay_spread + 1, num_time_samples),
+        dtype=torch.complex64,
+        device=device,
+    )
+
+    q = torch.arange(
+        num_time_samples,
+        dtype=torch.float32,
+        device=device,
+    )
+
+    # Accumulate contributions from paths sharing a delay tap.
     for path_index in range(g_i.shape[0]):
-        ell = int(l_i[path_index].numpy())
-        k = tf.cast(k_i[path_index], tf.complex64)
-        g = tf.cast(g_i[path_index], tf.complex64)
+        ell = int(l_i[path_index].item())
+        k = k_i[path_index]
+        g = g_i[path_index]
 
-        exponent = k * tf.cast(q - tf.cast(ell, tf.float32), tf.complex64)
-        values = g * tf.pow(z, exponent)
-
-        indices = tf.stack(
-            [
-                tf.fill([num_time_samples], ell),
-                tf.range(num_time_samples),
-            ],
-            axis=1,
+        phase = (
+            2.0 * math.pi * k * (q - ell)
+            / num_time_samples
         )
 
-        gs = tf.tensor_scatter_nd_add(gs, indices, values)
+        gs[ell, :] += g * torch.exp(1j * phase)
 
     return gs
 
@@ -147,77 +128,68 @@ def dd_paths_to_cir(
     num_tx: int = 1,
     num_tx_ant: int = 1,
 ):
-    """Convert DD-style paths into Sionna CIR tensors a,tau.
+    """Convert delay-Doppler paths into Sionna CIR tensors.
 
     Args:
-        num_time_steps: Number of CIR time snapshots, i.e., the last axis of a.
-            For direct use with ApplyTimeChannel, this should usually be
-            num_time_samples + l_tot - 1.
-        bandwidth: Sampling frequency / bandwidth W in Hz.
-        g_i: Complex path gains, shape [num_paths].
-        l_i: Delay taps in samples, shape [num_paths].
-        k_i: Normalized Doppler taps, shape [num_paths].
-        batch_size: Batch size.
-        num_rx: Number of receivers.
-        num_rx_ant: Number of receive antennas per receiver.
-        num_tx: Number of transmitters.
-        num_tx_ant: Number of transmit antennas per transmitter.
+        num_time_steps: Number of CIR snapshots.
+        bandwidth: Sampling frequency in Hz.
+        g_i: Complex path gains.
+        l_i: Delay taps in samples.
+        k_i: Normalized Doppler taps.
 
     Returns:
-        a: Complex CIR coefficients with shape
-           [batch, num_rx, num_rx_ant, num_tx, num_tx_ant,
-            num_paths, num_time_steps].
-        tau: Path delays in seconds with shape
-             [batch, num_rx, num_tx, num_paths].
+        a: [batch, rx, rx_ant, tx, tx_ant, paths, time]
+        tau: [batch, rx, tx, paths], in seconds.
     """
 
-    g_i = tf.cast(g_i, tf.complex64)
-    l_i = tf.cast(l_i, tf.float32)
-    k_i = tf.cast(k_i, tf.float32)
+    g_i = torch.as_tensor(g_i, dtype=torch.complex64)
+    device = g_i.device
 
-    num_paths = int(g_i.shape[0])
-    q = tf.cast(tf.range(num_time_steps), tf.float32)
-
-    z = tf.exp(
-        tf.complex(
-            tf.constant(0.0, dtype=tf.float32),
-            2.0
-            * tf.constant(3.141592653589793, dtype=tf.float32)
-            / tf.cast(num_time_steps, tf.float32),
-        )
+    l_i = torch.as_tensor(
+        l_i, dtype=torch.float32, device=device
+    )
+    k_i = torch.as_tensor(
+        k_i, dtype=torch.float32, device=device
     )
 
-    a_paths = []
+    num_paths = g_i.shape[0]
 
-    for path_index in range(num_paths):
-        g = g_i[path_index]
-        ell = l_i[path_index]
-        k = tf.cast(k_i[path_index], tf.complex64)
+    q = torch.arange(
+        num_time_steps,
+        dtype=torch.float32,
+        device=device,
+    )
 
-        # Textbook convention:
-        # a_i[q] = g_i * z**(k_i * (q - l_i))
-        exponent = k * tf.cast(q - ell, tf.complex64)
-        a_i = g * tf.pow(z, exponent)
+    # Preserve the legacy Doppler normalization length.
+    # This will be reviewed during channel stabilization.
+    phase = (
+        2.0 * math.pi
+        * k_i[:, None]
+        * (q[None, :] - l_i[:, None])
+        / num_time_steps
+    )
 
-        a_paths.append(a_i)
+    # [paths, time]
+    a = g_i[:, None] * torch.exp(1j * phase)
 
-    # [num_paths, num_time_steps]
-    a = tf.stack(a_paths, axis=0)
+    a = a.reshape(
+        1, 1, 1, 1, 1, num_paths, num_time_steps
+    )
 
-    # [1, 1, 1, 1, 1, num_paths, num_time_steps]
-    a = tf.reshape(a, [1, 1, 1, 1, 1, num_paths, num_time_steps])
+    # Preserve legacy behavior: identical paths across links.
+    a = a.repeat(
+        batch_size,
+        num_rx,
+        num_rx_ant,
+        num_tx,
+        num_tx_ant,
+        1,
+        1,
+    )
 
-    # [batch, rx, rx_ant, tx, tx_ant, num_paths, num_time_steps]
-    a = tf.tile(a, [batch_size, num_rx, num_rx_ant, num_tx, num_tx_ant, 1, 1])
-
-    # tau_i = delay_samples / bandwidth
-    tau_paths = l_i / tf.cast(bandwidth, tf.float32)
-
-    # [1, 1, 1, num_paths]
-    tau = tf.reshape(tau_paths, [1, 1, 1, num_paths])
-
-    # [batch, rx, tx, num_paths]
-    tau = tf.tile(tau, [batch_size, num_rx, num_tx, 1])
+    # Convert sample delays into physical delays in seconds.
+    tau = (l_i / bandwidth).reshape(1, 1, 1, num_paths)
+    tau = tau.repeat(batch_size, num_rx, num_tx, 1)
 
     return a, tau
 
@@ -232,22 +204,12 @@ def infer_l_max_from_tau(
     l_min: int = 0,
     margin: int = 0,
 ) -> int:
-    """Infer l_max from physical path delays tau.
+    """Infer the largest discrete delay tap from physical delays."""
 
-    Args:
-        tau: Sionna path delays in seconds.
-        bandwidth: Sampling frequency / bandwidth W in Hz.
-        l_min: Smallest allowed discrete time lag.
-        margin: Additional integer delay margin.
+    delay_samples = tau * bandwidth
 
-    Returns:
-        l_max: Largest discrete time lag.
-    """
-
-    delay_samples = tau * tf.cast(bandwidth, tf.float32)
-    max_delay = tf.reduce_max(delay_samples)
-
-    l_max = int(tf.math.ceil(max_delay).numpy()) + int(margin)
+    l_max = int(torch.ceil(delay_samples.max()).item())
+    l_max += int(margin)
 
     if l_max < l_min:
         raise ValueError(
@@ -266,24 +228,12 @@ def cir_to_h_time(
     l_margin: int = 0,
     normalize: bool = True,
 ):
-    """Convert Sionna CIR tensors a,tau into Sionna h_time taps.
-
-    Args:
-        a: CIR coefficients with shape
-           [batch, rx, rx_ant, tx, tx_ant, paths, time].
-        tau: CIR delays with shape [batch, rx, tx, paths] or full-rank delay
-            tensor accepted by Sionna.
-        bandwidth: Sampling frequency / bandwidth W in Hz.
-        l_min: Smallest discrete time lag.
-        l_max: Largest discrete time lag. If None, inferred from tau.
-        l_margin: Additional margin used only when l_max is None.
-        normalize: Passed to sionna.phy.channel.cir_to_time_channel.
+    """Convert continuous CIR parameters into discrete channel taps.
 
     Returns:
-        h_time: Sionna time-domain channel taps with shape
-            [batch, rx, rx_ant, tx, tx_ant, time, l_tot].
-        l_min: Used l_min.
-        l_max: Used l_max.
+        h_time: [batch, rx, rx_ant, tx, tx_ant, time, delay]
+        l_min: Smallest discrete delay lag.
+        l_max: Largest discrete delay lag.
     """
 
     if l_max is None:
@@ -294,6 +244,7 @@ def cir_to_h_time(
             margin=l_margin,
         )
 
+    # Sionna handles sinc-based delay discretization.
     h_time = cir_to_time_channel(
         bandwidth=bandwidth,
         a=a,
@@ -322,32 +273,22 @@ def dd_paths_to_h_time(
     num_tx: int = 1,
     num_tx_ant: int = 1,
 ):
-    """Convert DD paths into Sionna h_time via a,tau.
-
-    This combines
-
-        DD paths -> Sionna CIR a,tau -> Sionna h_time.
-
-    The CIR time dimension is chosen to be compatible with ApplyTimeChannel:
-
-        num_time_steps = num_time_samples + l_tot - 1.
+    """Convert DD paths into discrete-time taps via the Sionna CIR.
 
     Returns:
-        h_time: Sionna time-domain channel taps.
-        a: Sionna CIR coefficients.
-        tau: Sionna CIR delays.
-        l_min: Used l_min.
-        l_max: Used l_max.
+        h_time, a, tau, l_min, l_max
     """
 
     if l_max is None:
-        l_max = int(tf.reduce_max(tf.cast(l_i, tf.int32)).numpy())
+        l_max = int(
+            torch.as_tensor(l_i, dtype=torch.int32).max().item()
+        )
         l_max += int(l_margin)
 
     num_time_steps = get_required_num_cir_time_steps(
-        num_time_samples=num_time_samples,
-        l_min=l_min,
-        l_max=l_max,
+        num_time_samples,
+        l_min,
+        l_max,
     )
 
     a, tau = dd_paths_to_cir(
@@ -385,20 +326,12 @@ def h_time_to_gs(
     tx_index: int = 0,
     tx_ant_index: int = 0,
 ):
-    """Convert Sionna h_time to gs for the custom time-domain LMMSE.
-
-    Args:
-        h_time: Tensor with shape
-            [batch, rx, rx_ant, tx, tx_ant, time, delay].
-        num_time_samples: Number of time samples to keep in gs.
-        batch_index: Batch example to extract.
-        rx_index: Receiver index to extract.
-        rx_ant_index: Receive antenna index to extract.
-        tx_index: Transmitter index to extract.
-        tx_ant_index: Transmit antenna index to extract.
+    """Extract the delay-time channel for a single antenna link.
 
     Returns:
-        gs: Tensor with shape [delay, num_time_samples].
+        gs: [delay, num_time_samples]
+
+    Full batched and multi-antenna processing is deferred.
     """
 
     h_selected = h_time[
@@ -411,7 +344,8 @@ def h_time_to_gs(
         :,
     ]
 
-    return tf.transpose(h_selected, perm=[1, 0])
+    # Convert [time, delay] to [delay, time].
+    return h_selected.transpose(0, 1)
 
 
 def dd_paths_to_gs_via_h_time(
@@ -426,14 +360,7 @@ def dd_paths_to_gs_via_h_time(
     l_margin: int = 0,
     normalize: bool = True,
 ):
-    """Build gs from DD paths through Sionna CIR and h_time.
-
-    This is different from dd_paths_to_gs(), which uses the direct textbook
-    formula. This function uses Sionna's sinc discretization first.
-
-    Returns:
-        gs: Tensor with shape [delay, num_time_samples].
-    """
+    """Construct gs via Sionna's sinc-based delay discretization."""
 
     h_time, _, _, _, _ = dd_paths_to_h_time(
         g_i=g_i,
@@ -464,11 +391,7 @@ def cir_to_gs(
     l_margin: int = 0,
     normalize: bool = True,
 ):
-    """Build gs from Sionna CIR tensors through h_time.
-
-    Returns:
-        gs: Tensor with shape [delay, num_time_samples].
-    """
+    """Convert Sionna CIR parameters into a delay-time channel."""
 
     h_time, _, _ = cir_to_h_time(
         a=a,
@@ -496,44 +419,41 @@ def approximate_dd_paths_from_cir(
     bandwidth,
     frame_num_time_samples: int,
 ):
-    """Approximate DD paths g_i,l_i,k_i from Sionna CIR tensors.
+    """Approximate DD path parameters from Sionna CIR tensors.
 
-    This is mainly for debugging and plotting. It is exact only for simple
-    sparse paths with approximately linear phase evolution over time.
-
-    Args:
-        a: Sionna CIR coefficients.
-        tau: Sionna CIR delays.
-        bandwidth: Sampling frequency / bandwidth W in Hz.
-        frame_num_time_samples: Normalization length used to map phase
-            increment to normalized Doppler taps.
+    Assumes approximately linear phase evolution for each path.
+    Currently operates on the first batch and antenna link.
 
     Returns:
-        g_i: Approximate complex path gains, shape [num_paths].
-        l_i: Approximate integer delay taps, shape [num_paths].
-        k_i: Approximate normalized Doppler taps, shape [num_paths].
+        g_i: Approximate complex gains.
+        l_i: Integer delay taps.
+        k_i: Normalized Doppler taps.
     """
 
-    # SISO, first batch:
-    # a_path_time: [num_paths, num_time_steps]
     a_path_time = a[0, 0, 0, 0, 0, :, :]
-
-    # tau_paths: [num_paths]
     tau_paths = tau[0, 0, 0, :]
 
+    # Preserve the legacy gain convention.
     g_i = a_path_time[:, 0]
 
-    delay_samples = tau_paths * tf.cast(bandwidth, tf.float32)
-    l_i = tf.cast(tf.round(delay_samples), tf.int32)
+    delay_samples = tau_paths * bandwidth
+    l_i = torch.round(delay_samples).to(torch.int32)
 
-    # Estimate normalized Doppler tap from average phase increment.
-    phase_ratio = a_path_time[:, 1:] * tf.math.conj(a_path_time[:, :-1])
-    phase_increment = tf.math.angle(tf.reduce_mean(phase_ratio, axis=-1))
+    # Estimate Doppler from the average phase increment
+    # between consecutive channel snapshots.
+    phase_ratio = (
+        a_path_time[:, 1:]
+        * torch.conj(a_path_time[:, :-1])
+    )
+
+    phase_increment = torch.angle(
+        phase_ratio.mean(dim=-1)
+    )
 
     k_i = (
         phase_increment
-        * tf.cast(frame_num_time_samples, tf.float32)
-        / (2.0 * tf.constant(3.141592653589793, dtype=tf.float32))
+        * frame_num_time_samples
+        / (2.0 * math.pi)
     )
 
     return g_i, l_i, k_i

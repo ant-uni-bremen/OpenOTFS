@@ -1,210 +1,162 @@
-import tensorflow as tf
+"""Block-wise time-domain LMMSE equalization.
+
+Supports CP-OFDM and CP-OTFS by independently equalizing
+time-domain blocks after cyclic prefix removal.
+
+Tensor conventions:
+    y_time_serial: [..., N * (M + CP)]
+    gs:            [delay, time]
+    G_blocks:      [N, M, M]
+    x_hat:         [..., N * M]
+
+Currently uses a shared SISO channel across leading dimensions.
+"""
+
+import torch
+
 from sionna.phy import Block
-from sionna.phy.utils import flatten_last_dims
 from sionna.phy.mimo.equalization import lmmse_matrix
-from sionna.phy.utils import flatten_last_dims
 
 
 class BlockLMMSEEqualizer(Block):
-    """
-    Block-wise time-domain LMMSE equalizer for CP-OTFS and CP-OFDM.
+    """Apply block-wise LMMSE equalization in the time domain."""
 
-    Conventions:
-        Time-domain blocks are processed independently after CP removal.
-
-    Input:
-        y_time_serial :
-            [..., num_blocks * (fft_size + cyclic_prefix_length)]
-
-            Serialized received waveform including CP.
-
-        gs :
-            [delay_spread + 1, num_time_samples]
-
-            Delay-time channel response where:
-                axis 0 -> delay tap index
-                axis 1 -> time sample index
-
-        no :
-            Scalar noise variance.
-
-    Processing:
-        1. Split serialized waveform into blocks
-        2. Remove CP from each block
-        3. Build one channel matrix per block
-        4. Apply block-wise LMMSE equalization
-
-    Internal tensor shapes:
-        y_blocks :
-            [..., num_blocks, fft_size]
-
-        G_blocks :
-            [num_blocks, fft_size, fft_size]
-
-    Output:
-        x_time_serial_hat :
-            [..., num_blocks * fft_size]
-
-            Equalized serialized waveform without CP.
-
-    Notes:
-        - Uses one LMMSE filter per block.
-        - Channel matrices are constructed from the delay-time response gs.
-        - Uses Sionna's lmmse_matrix() implementation internally.
-    """
-
-    def __init__(self, num_blocks, fft_size, cyclic_prefix_length):
+    def __init__(
+        self,
+        num_blocks,
+        fft_size,
+        cyclic_prefix_length,
+    ):
         super().__init__()
+
         self.num_blocks = num_blocks
         self.fft_size = fft_size
         self.cyclic_prefix_length = cyclic_prefix_length
 
     def remove_cp_blocks(self, x_time_serial):
-        """
-        Split a serialized waveform into blocks and remove the CP.
+        """Split serialized samples into blocks and remove their CP."""
 
-        Input:
-            x_time_serial :
-                [..., num_blocks * (fft_size + cyclic_prefix_length)]
-
-        Output:
-            x_blocks :
-                [..., num_blocks, fft_size]
-
-        Notes:
-            - Truncates incomplete trailing samples.
-            - Keeps only the expected number of blocks.
-        """
-        
-        block_len = self.fft_size + self.cyclic_prefix_length
-
-        rest = tf.math.mod(tf.shape(x_time_serial)[-1], block_len)
-
-        x_time_serial = tf.cond(
-            tf.equal(rest, 0),
-            lambda: x_time_serial,
-            lambda: x_time_serial[..., :-rest],
+        block_len = (
+            self.fft_size + self.cyclic_prefix_length
         )
 
-        # Keep only the expected OTFS frame blocks
+        # Discard trailing incomplete blocks.
+        rest = x_time_serial.shape[-1] % block_len
+
+        if rest > 0:
+            x_time_serial = x_time_serial[..., :-rest]
+
+        # Keep only the expected number of frame blocks.
         expected_len = self.num_blocks * block_len
         x_time_serial = x_time_serial[..., :expected_len]
 
-        new_shape = tf.concat(
-            [
-                tf.shape(x_time_serial)[:-1],
-                [self.num_blocks],
-                [block_len],
-            ],
-            axis=0,
+        x_blocks_cp = x_time_serial.reshape(
+            *x_time_serial.shape[:-1],
+            self.num_blocks,
+            block_len,
         )
 
-        x_blocks_cp = tf.reshape(x_time_serial, new_shape)
-
+        # Remove the cyclic prefix from each block.
         if self.cyclic_prefix_length > 0:
-            x_blocks = x_blocks_cp[..., self.cyclic_prefix_length:]
-        else:
-            x_blocks = x_blocks_cp
+            return x_blocks_cp[..., self.cyclic_prefix_length:]
 
-        return x_blocks
+        return x_blocks_cp
 
     def build_block_channel_matrices(self, gs):
+        """Construct one effective channel matrix per time block.
+
+        Args:
+            gs: Delay-time channel with shape [delay, time].
+
+        Returns:
+            G_blocks: Channel matrices with shape [N, M, M].
+
+        Matrices are circulant for time-invariant channels,
+        but generally not circulant for time-varying channels.
         """
-        Construct one circulant channel matrix per time block.
 
-        Input:
-            gs :
-                [delay_spread + 1, num_time_samples]
-
-                Delay-time channel response.
-
-        Output:
-            G_blocks :
-                [num_blocks, fft_size, fft_size]
-
-                One channel matrix per block.
-        """
-    
-        dtype = gs.dtype
-        delay_spread = int(gs.shape[0]) - 1
-        block_len = self.fft_size + self.cyclic_prefix_length
-
-        M = self.fft_size
         N = self.num_blocks
-        L = delay_spread + 1
+        M = self.fft_size
+        L = gs.shape[0]
 
-        # m: [M]
-        m = tf.range(M, dtype=tf.int32)
+        block_len = M + self.cyclic_prefix_length
 
-        # ell: [L]
-        ell = tf.range(L, dtype=tf.int32)
+        device = gs.device
 
-        # q_idx[n, m] = n*block_len + cp + m
-        n = tf.range(N, dtype=tf.int32)
+        m = torch.arange(M, device=device)
+        ell = torch.arange(L, device=device)
+        n = torch.arange(N, device=device)
+
+        # Absolute receiver sample indices, including CPs.
+        # Shape: [N, M].
         q_idx = (
             n[:, None] * block_len
             + self.cyclic_prefix_length
             + m[None, :]
-        )  # [N, M]
-
-        # values[n, ell, m] = gs[ell, q_idx[n,m]]
-        values = tf.gather(gs, q_idx, axis=1)      # [L, N, M]
-        values = tf.transpose(values, [1, 2, 0])   # [N, M, L]
-
-        # row index = m
-        row_idx = tf.broadcast_to(
-            m[None, :, None],
-            [N, M, L],
         )
 
-        # col index = (m - ell) mod M
-        col_idx = tf.math.floormod(
-            m[None, :, None] - ell[None, None, :],
-            M,
+        # Extract the time-dependent coefficient for each delay.
+        # [L, N, M] -> [N, M, L].
+        values = gs[:, q_idx].permute(1, 2, 0)
+
+        # Circular column indexing induced by CP removal.
+        col_idx = (
+            m[None, :, None] - ell[None, None, :]
+        ) % M
+
+        col_idx = col_idx.expand(N, M, L)
+
+        G_blocks = torch.zeros(
+            (N, M, M),
+            dtype=gs.dtype,
+            device=device,
         )
 
-        col_idx = tf.broadcast_to(
-            col_idx,
-            [N, M, L],
+        # Accumulate channel coefficients at their corresponding
+        # matrix columns, preserving duplicate-index summation.
+        G_blocks.scatter_add_(
+            dim=-1,
+            index=col_idx,
+            src=values,
         )
 
-        # block index = n
-        block_idx = tf.broadcast_to(
-            n[:, None, None],
-            [N, M, L],
-        )
-
-        indices = tf.stack(
-            [block_idx, row_idx, col_idx],
-            axis=-1,
-        )  # [N, M, L, 3]
-
-        G_blocks = tf.scatter_nd(
-            indices=tf.reshape(indices, [-1, 3]),
-            updates=tf.reshape(values, [-1]),
-            shape=[N, M, M],
-        )
-
-        return tf.cast(G_blocks, dtype)
+        return G_blocks
 
     def call(self, y_time_serial, gs, no):
-        y_blocks = self.remove_cp_blocks(y_time_serial)     # [..., N, M]
-        G_blocks = self.build_block_channel_matrices(gs)    # [N, M, M]
+        """Equalize received blocks and serialize useful samples."""
 
-        dtype = y_blocks.dtype
-        sigma2 = tf.cast(no, dtype)
+        # Extract received samples without CP.
+        y_blocks = self.remove_cp_blocks(y_time_serial)
 
-        # Noise covariance S = sigma2 * I_M, broadcast over N blocks
-        eye = tf.eye(self.fft_size, dtype=dtype)
-        S = sigma2 * tf.broadcast_to(
-            eye[None, :, :],
-            [self.num_blocks, self.fft_size, self.fft_size],
-        )                                                   # [N, M, M]
+        # Construct effective time-domain channel matrices.
+        G_blocks = self.build_block_channel_matrices(gs)
 
-        # Sionna returns W = H^H (H H^H + S)^-1
-        W = lmmse_matrix(G_blocks, S)                       # [N, M, M]
+        sigma2 = torch.as_tensor(
+            no,
+            dtype=y_blocks.dtype,
+            device=y_blocks.device,
+        )
 
-        # Apply all N filters in one batched operation
-        x_hat_blocks = tf.einsum("nij,...nj->...ni", W, y_blocks)
+        # White-noise covariance: S = sigma_w^2 * I.
+        eye = torch.eye(
+            self.fft_size,
+            dtype=y_blocks.dtype,
+            device=y_blocks.device,
+        )
 
-        return flatten_last_dims(x_hat_blocks, 2)
+        S = sigma2 * eye.unsqueeze(0).expand(
+            self.num_blocks, -1, -1
+        )
+
+        # LMMSE filter: W = H^H (H H^H + S)^-1.
+        W = lmmse_matrix(G_blocks, S)
+
+        # Apply the corresponding filter to each received block.
+        x_hat_blocks = torch.einsum(
+            "nij,...nj->...ni",
+            W,
+            y_blocks,
+        )
+
+        # Serialize equalized blocks without their CP.
+        return x_hat_blocks.flatten(start_dim=-2)

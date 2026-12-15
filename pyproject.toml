@@ -1,0 +1,41 @@
+# Build system and package discovery.
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+# Package metadata.
+[project]
+name = "openotfs"
+version = "0.2.0.dev0"
+description = "Open-source OTFS simulation framework"
+readme = "README.md"
+requires-python = ">=3.11"
+
+# Runtime dependencies.
+dependencies = [
+    "torch>=2.9.1",
+    "sionna==2.2.1",
+    "openntn==2.2.0",
+    "numpy",
+    "scipy",
+    "matplotlib",
+    "pyyaml",
+    "findpeaks",
+]
+
+# Optional dependencies for development and examples.
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-cov",
+]
+notebooks = [
+    "ipykernel",
+    "jupyterlab",
+]
+
+# Discover packages inside the src directory.
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["otfs_sim*"]
+namespaces = true

@@ -11,7 +11,7 @@ Tensor convention:
 """
 
 import numpy as np
-import tensorflow as tf
+import torch
 import pytest
 
 from otfs_sim.phy.otfs import (
@@ -46,7 +46,7 @@ def test_otfs_roundtrip(N, M):
 
     x_dd = generate_test_symbols(N, M)
 
-    x_tf = OTFSModulator()(tf.constant(x_dd))
+    x_tf = OTFSModulator()(torch.as_tensor(x_dd))
     x_dd_hat = OTFSDemodulator()(x_tf)
 
     np.testing.assert_allclose(
@@ -68,7 +68,7 @@ def test_otfs_modulator_numpy_reference(N, M):
     x_tf_ref = np.fft.fft(x_dd, axis=-1, norm="ortho")
     x_tf_ref = np.fft.ifft(x_tf_ref, axis=-2, norm="ortho")
 
-    x_tf = OTFSModulator()(tf.constant(x_dd))
+    x_tf = OTFSModulator()(torch.as_tensor(x_dd))
 
     np.testing.assert_allclose(
         x_tf.numpy(),
@@ -88,7 +88,7 @@ def test_otfs_demodulator_numpy_reference(N, M):
     x_dd_ref = np.fft.fft(x_tf, axis=-2, norm="ortho")
     x_dd_ref = np.fft.ifft(x_dd_ref, axis=-1, norm="ortho")
 
-    x_dd = OTFSDemodulator()(tf.constant(x_tf))
+    x_dd = OTFSDemodulator()(torch.as_tensor(x_tf))
 
     np.testing.assert_allclose(
         x_dd.numpy(),
@@ -108,7 +108,7 @@ def test_otfs_energy_conservation(N, M, transform):
     """Verify that both unitary transforms preserve signal energy."""
 
     x = generate_test_symbols(N, M)
-    y = transform()(tf.constant(x)).numpy()
+    y = transform()(torch.as_tensor(x)).numpy()
 
     # Total signal energy according to Parseval's theorem.
     energy_in = np.sum(np.abs(x)**2)

@@ -1,12 +1,12 @@
-"""
-End-to-end integration tests for the OFDM simulation model.
+"""End-to-end integration tests for the OFDM simulation model.
 
-Verifies successful coded transmission through deterministic
-SISO channels with perfect and estimated CSI.
+Verifies coded transmission through deterministic SISO channels
+with perfect and estimated CSI.
 """
 
 import numpy as np
 import pytest
+import torch
 
 from sionna.phy import config as sionna_config
 
@@ -20,6 +20,7 @@ from otfs_sim.utils.config import SimulationConfig
 @pytest.mark.parametrize(
     "csi_mode", ["perfect", "estimated"]
 )
+@torch.no_grad()
 def test_ofdm_end_to_end(channel_case, csi_mode):
     """Verify successful bit recovery at high Eb/N0."""
 
@@ -51,11 +52,11 @@ def test_ofdm_end_to_end(channel_case, csi_mode):
     b, b_hat = model(batch_size=1, ebno_db=40.0)
 
     assert b.shape == b_hat.shape
-    assert np.all(np.isfinite(b_hat.numpy()))
+    assert torch.isfinite(b_hat).all().item()
 
     np.testing.assert_array_equal(
-        b_hat.numpy(),
-        b.numpy(),
+        b_hat.detach().cpu().numpy(),
+        b.detach().cpu().numpy(),
         err_msg=(
             f"OFDM bit recovery failed: "
             f"{channel_case}, {csi_mode} CSI"

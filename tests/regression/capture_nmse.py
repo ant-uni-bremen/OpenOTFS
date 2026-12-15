@@ -13,6 +13,7 @@ from pathlib import Path
 from itertools import product
 
 import numpy as np
+import torch
 from sionna.phy import config as sionna_config
 
 from tests.regression.benchmark_utils import (
@@ -53,14 +54,14 @@ def extract_channels(model, waveform, frame):
         # Remove inactive subcarriers to match the LS estimate.
         h_true = model.remove_nulled_scs(
             frame["h_freq_true"]
-        ).numpy()
+        ).detach().cpu().numpy()
 
-        h_est = frame["h_hat"].numpy()
+        h_est = frame["h_hat"].detach().cpu().numpy()
 
     elif waveform == "otfs":
 
-        h_true = frame["gs_true"].numpy()
-        h_est = frame["gs_for_lmmse"].numpy()
+        h_true = frame["gs_true"].detach().cpu().numpy()
+        h_est = frame["gs_for_lmmse"].detach().cpu().numpy()
 
         # Estimated and true channels may have different
         # delay supports. Pad missing delay taps with zeros.
@@ -82,6 +83,7 @@ def extract_channels(model, waveform, frame):
     return h_true, h_est
 
 
+@torch.no_grad()
 def capture_nmse():
     """Evaluate channel reconstruction accuracy over fixed frames."""
 

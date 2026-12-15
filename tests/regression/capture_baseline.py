@@ -10,6 +10,7 @@ from pathlib import Path
 from itertools import product
 
 import numpy as np
+import torch
 from sionna.phy import config as sionna_config
 
 from tests.regression.benchmark_utils import (
@@ -29,6 +30,7 @@ REFERENCE_PATH = (
 )
 
 
+@torch.no_grad()
 def capture_ber():
     """Evaluate BER over fixed configurations and frame counts."""
 
@@ -53,8 +55,8 @@ def capture_ber():
                     ebno_db=float(ebno),
                 )
 
-                b = b.numpy()
-                b_hat = b_hat.numpy()
+                b = b.detach().cpu().numpy()
+                b_hat = b_hat.detach().cpu().numpy()
 
                 bit_errors += np.count_nonzero(b != b_hat)
                 total_bits += b.size
